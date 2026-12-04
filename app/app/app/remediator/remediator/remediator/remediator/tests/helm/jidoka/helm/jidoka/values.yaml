@@ -1,0 +1,12 @@
+registry: localhost:5000
+tag: latest
+
+app:
+  replicas: 3
+  chaosEnabled: true          # only for test clusters
+  memoryLimit: 128Mi
+
+remediator:
+  cooldownSeconds: 60
+  maxAttempts: 3              # fixes per target before the line is stopped
+  memoryCapMi: 512
