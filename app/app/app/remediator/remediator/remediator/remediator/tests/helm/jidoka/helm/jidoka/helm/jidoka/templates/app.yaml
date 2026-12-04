@@ -1,0 +1,71 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jidoka-app
+spec:
+  replicas: {{ .Values.app.replicas }}
+  strategy:
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {app: jidoka-app}
+  template:
+    metadata:
+      labels: {app: jidoka-app}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: app
+          image: "{{ .Values.registry }}/jidoka-app:{{ .Values.tag }}"
+          env:
+            - {name: APP_VERSION, value: {{ .Values.tag | quote }}}
+            - {name: CHAOS_ENABLED, value: {{ .Values.app.chaosEnabled | quote }}}
+          ports: [{name: http, containerPort: 8000}]
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+            periodSeconds: 5
+            failureThreshold: 2
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 250m, memory: {{ .Values.app.memoryLimit }}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jidoka-app
+  labels: {app: jidoka-app}
+spec:
+  selector: {app: jidoka-app}
+  ports: [{name: http, port: 80, targetPort: http}]
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: jidoka-app
+spec:
+  selector:
+    matchLabels: {app: jidoka-app}
+  endpoints: [{port: http, path: /metrics, interval: 10s}]
+---
+# Constant background traffic so the error-rate alert always has data
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loadgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: loadgen}
+  template:
+    metadata:
+      labels: {app: loadgen}
+    spec:
+      containers:
+        - name: curl
+          image: curlimages/curl:8.10.1
+          command: ["sh", "-c", "while true; do curl -s -o /dev/null http://jidoka-app/; sleep 0.2; done"]
+          resources:
+            limits: {cpu: 50m, memory: 32Mi}
